@@ -231,6 +231,27 @@ if [ "$state" = jump ]; then   # bind in .tmux.conf: bind b run-shell '"$(tmux s
   t display-message 'no agent needs you'; exit 0
 fi
 
+# ---- which panes run an agent -------------------------------------------------
+# pane_current_command names one process: the leader of the pane's foreground process group.
+# An agent started through a wrapper that stays in front of it (a launcher script, a shell
+# function that does not exec) is in that group but does not lead it, so tmux reports `bash`
+# or `sh` for the pane. When the leader is not an agent, look at the rest of its group: one ps
+# over every terminal, at most once per run, and only for a pane that has a state. The
+# per-event path never gets here. Where ps cannot answer, the leader's name decides alone.
+NL=$'\n'; fg_loaded=''; fg_ttys=''
+is_agent() {   # is_agent <pane_current_command> <pane_tty>
+  local procs=${o_procs_active:-$DEFAULT_PROCESSES}
+  [[ "$1" =~ ^($procs)$ ]] && return 0
+  [ -n "$2" ] || return 1
+  if [ -z "$fg_loaded" ]; then   # the ttys whose foreground group has an agent in it
+    fg_loaded=1
+    fg_ttys=$(ps -ax -o tty= -o pgid= -o tpgid= -o ucomm= 2>/dev/null | awk -v procs="^($procs)\$" '
+      $2 == $3 { name = $4; for (i = 5; i <= NF; i++) name = name " " $i; if (name ~ procs) print "/dev/" $1 }')
+  fi
+  case "$NL$fg_ttys$NL" in *"$NL$2$NL"*) return 0 ;; esac
+  return 1
+}
+
 # ---- pick: triage every agent pane ------------------------------------------
 # UI-only, like jump and ack: never runs ensure_tmux, so a keypress cannot reconfigure anything.
 # bind in .tmux.conf: bind a run-shell '"$(tmux show -gv @agent_state_script)" pick'
@@ -244,11 +265,13 @@ pick_rows() {   # rank US pane US window US session US windex US wname US state 
   # One list-panes call. Filtered to panes that have a state AND run an agent process, using the same
   # predicate ack uses, so pick and the tabs can never disagree. blocked > done > working > idle,
   # then longest-waiting first: what needs you, oldest first, then what is ready, then what is busy.
-  local procs=${o_procs_active:-$DEFAULT_PROCESSES} now rows; now=$(date +%s)
-  rows=$(t list-panes -a -F "#{pane_id}$US#{window_id}$US#{session_name}$US#{window_index}$US#{window_name}$US#{@agent_state}$US#{@agent_state_since}$US#{pane_current_command}")
-  unus "$rows" \
-  | awk -F"$US" -v OFS="$US" -v procs="^($procs)\$" -v now="$now" '
-      $6 != "" && $8 ~ procs {
+  local now rows p w s wi wn st since cmd tty; now=$(date +%s)
+  rows=$(t list-panes -a -F "#{pane_id}$US#{window_id}$US#{session_name}$US#{window_index}$US#{window_name}$US#{@agent_state}$US#{@agent_state_since}$US#{pane_current_command}$US#{pane_tty}")
+  while IFS=$US read -r p w s wi wn st since cmd tty; do
+    [ -n "$st" ] && is_agent "$cmd" "$tty" && printf '%s\n' "$p$US$w$US$s$US$wi$US$wn$US$st$US$since"
+  done <<< "$(unus "$rows")" \
+  | awk -F"$US" -v OFS="$US" -v now="$now" '
+      {
         rank = ($6=="blocked") ? 1 : ($6=="done") ? 2 : ($6=="working") ? 3 : 4
         age  = ($7 ~ /^[0-9]+$/ && $7+0 > 0) ? now - $7 : -1
         print rank, $1, $2, $3, $4, $5, $6, age
@@ -309,12 +332,12 @@ if [ "$state" = doctor ]; then
     *) row borders "not probed yet (first agent event probes it)" ;;
   esac
   row processes "${o_procs_active:-$DEFAULT_PROCESSES (defaults; no agent event yet)}"
-  dprocs=${o_procs_active:-$DEFAULT_PROCESSES}; dn=0; dn_b=0; dn_w=0; dn_d=0; dn_i=0
-  while IFS=$US read -r dst dcmd; do
-    [ -n "$dst" ] || continue; [[ "$dcmd" =~ ^($dprocs)$ ]] || continue
+  dn=0; dn_b=0; dn_w=0; dn_d=0; dn_i=0
+  while IFS=$US read -r dst dcmd dtty; do
+    [ -n "$dst" ] || continue; is_agent "$dcmd" "$dtty" || continue
     dn=$((dn+1))
     case "$dst" in blocked) dn_b=$((dn_b+1)) ;; working) dn_w=$((dn_w+1)) ;; done) dn_d=$((dn_d+1)) ;; idle) dn_i=$((dn_i+1)) ;; esac
-  done <<< "$(unus "$(t list-panes -a -F "#{@agent_state}$US#{pane_current_command}")")"
+  done <<< "$(unus "$(t list-panes -a -F "#{@agent_state}$US#{pane_current_command}$US#{pane_tty}")")"
   if [ "$dn" -gt 0 ]; then row agents "$dn pane(s) reporting: $dn_b blocked, $dn_w working, $dn_d done, $dn_i idle"
   else row agents "none reporting yet: start an agent turn in a tmux pane (is its adapter installed?)"; fi
   exit "$broken"
@@ -397,13 +420,12 @@ $cmd"
 # ---- state ------------------------------------------------------------------
 case "$state" in
   ack)   # visiting a window: panes not running an agent lose their state; done -> idle
-    procs=${o_procs_active:-$DEFAULT_PROCESSES}
-    while read -r pane st cmd; do
+    while IFS=$US read -r pane st cmd tty; do
       [ -n "$st" ] || continue
-      if ! [[ "$cmd" =~ ^($procs)$ ]]; then t set -pu -t "$pane" @agent_state; border "$pane" ""
+      if ! is_agent "$cmd" "$tty"; then t set -pu -t "$pane" @agent_state; border "$pane" ""
       elif [ "$st" = 'done' ]; then t set -p -t "$pane" @agent_state idle; border "$pane" ""
       fi
-    done <<< "$(t list-panes -t "$2" -F '#{pane_id} #{@agent_state} #{pane_current_command}')" ;;
+    done <<< "$(unus "$(t list-panes -t "$2" -F "#{pane_id}$US#{@agent_state}$US#{pane_current_command}$US#{pane_tty}")")" ;;
   clear)  t set -pu -t "$TMUX_PANE" @agent_state ';' set -pu -t "$TMUX_PANE" @agent_state_since; border "$TMUX_PANE" "" ;;
   remind)   # the agent has sat idle a while: re-ring only for states worth a second bell
     case "${o_remind:-blocked}:$o_state" in blocked:blocked|done:blocked|done:done) bell ;; esac ;;
