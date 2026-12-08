@@ -210,6 +210,50 @@ T set -p -t "$S" @agent_state 'done'; visit t:sleeper; waitfor "" st "$S"
 chk stale-non-agent-cleared "$(st "$S")" ""
 run clear; chk clear "$(st "$A")/$(bd "$A")" "/"
 
+# --- an agent behind a wrapper: it is in the pane's foreground group but does not lead it ---
+# tmux names the pane after the wrapper (sh), so the name alone says "not an agent". pick, ack
+# and doctor must find the agent (sleep) in the rest of the group, and must not pay for the
+# look when the leader's name already answers.
+T new-window -d -n wrapped "sh -c 'sleep 900; :'"; W=$(T list-panes -t t:wrapped -F '#{pane_id}')
+wrapped() { rows | awk -v p="$W" '$2 == p { print $7 }'; }
+T set -p -t "$W" @agent_state blocked; waitfor blocked wrapped   # the sleep is up inside the sh
+chk wrapper-leads-the-pane "$(T display -p -t "$W" '#{pane_current_command}' | grep -cE '^(claude|sleep)$')" "0"   # sh, or bash where sh is bash
+chk wrapped-agent-in-pick "$(wrapped)" blocked
+visit t:0; visit t:wrapped;                               chk wrapped-ack-keeps-state "$(st "$W")" blocked
+reporting() { "$H" doctor | sed -n 's/.* \([0-9][0-9]*\) pane(s) reporting.*/\1/p'; }
+T set -pu -t "$W" @agent_state; DB=$(reporting); T set -p -t "$W" @agent_state blocked
+chk wrapped-agent-in-doctor "$(( $(reporting) - ${DB:-0} ))" "1"
+T set -p -t "$W" @agent_state 'done'; visit t:0; visit t:wrapped; waitfor idle st "$W"
+chk wrapped-ack-done-to-idle "$(st "$W")" idle
+# a wrapper around something that is not an agent is still not an agent
+T new-window -d -n wrapped-tail "sh -c 'tail -f /dev/null; :'"; WT=$(T list-panes -t t:wrapped-tail -F '#{pane_id}')
+WTT=$(T display -p -t "$WT" '#{pane_tty}')
+tails() { ps -ax -o tty= -o ucomm= | awk -v t="${WTT#/dev/}" '$1 == t && $2 == "tail"' | wc -l | tr -d ' '; }
+waitfor 1 tails   # the tail is up inside the sh
+T set -p -t "$WT" @agent_state blocked
+chk wrapped-non-agent-not-in-pick "$(rows | grep -c "$WT ")" "0"
+visit t:wrapped-tail; waitfor "" st "$WT";                chk wrapped-non-agent-cleared "$(st "$WT")" ""
+# the look is one ps, and only when a pane with a state is led by something that is not an agent
+PD=$(mktemp -d); printf '#!/usr/bin/env bash\necho x >> "%s/n"\nexec "%s" "$@"\n' "$PD" "$(command -v ps)" > "$PD/ps"; chmod +x "$PD/ps"
+psn() { : > "$PD/n"; PATH="$PD:$PATH" "$H" "$@" >/dev/null; wc -l < "$PD/n" | tr -d ' '; }
+wid() { T display -p -t "$1" '#{window_id}'; }
+run blocked; T set -p -t "$W" @agent_state blocked
+chk ps-not-on-event-path   "$(: > "$PD/n"; PATH="$PD:$PATH" TMUX_PANE="$A" "$H" working; wc -l < "$PD/n" | tr -d ' ')" "0"
+chk ps-not-for-a-led-pane  "$(psn ack "$(wid t:agent)")" "0"
+chk ps-not-without-a-state "$(psn ack "$(wid t:shell)")" "0"
+chk ps-once-for-a-wrapper  "$(psn ack "$(wid t:wrapped)")" "1"
+chk ps-once-for-all-panes  "$(T set -p -t "$S" @agent_state blocked; psn _rows)" "1"
+T set -pu -t "$S" @agent_state
+# a pane with no state is skipped: before, ack split on spaces, read its command as a state, and reset its border
+SH=$(T list-panes -t t:shell -F '#{pane_id}'); [ "$BS" = 1 ] && T set -p -t "$SH" pane-border-style fg=blue
+"$H" ack "$(wid t:shell)";                                chk ack-skips-a-pane-with-no-state "$(bd "$SH")" "$(b fg=blue)"
+T set -pu -t "$SH" pane-border-style
+# no ps that answers (BusyBox): the leader's name decides alone, as before, and nothing breaks
+printf '#!/bin/sh\nexit 1\n' > "$PD/ps"
+chk no-ps-leader-still-found "$(PATH="$PD:$PATH" TMUX_PANE="$A" "$H" _rows | grep -c "$A ")" "1"
+chk no-ps-wrapper-not-found  "$(PATH="$PD:$PATH" TMUX_PANE="$A" "$H" _rows | grep -c "$W ")" "0"
+rm -rf "$PD"; T kill-window -t t:wrapped; T kill-window -t t:wrapped-tail; run clear
+
 # --- jump: blocked first, then done, else stay put --------------------------
 run clear; runp "$D1" clear; runp "$D2" clear
 runp "$D2" 'done'; run blocked; visit t:0; "$H" jump; chk jump-prefers-blocked "$(T display -p '#W')" agent

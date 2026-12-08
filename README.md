@@ -303,6 +303,12 @@ claude|node|bun|codex|gemini|opencode|pi|qwen|copilot|goose|amp
 
 Add yours if the ack drops your agent's state on visit.
 
+A name is matched against the process tmux reports for the pane
+(`pane_current_command`). When that process is not an agent, the rest of the
+pane's foreground process group is checked too. An agent started through a
+wrapper that stays in front of it, such as a launcher script, is found by its
+own name: do not add `bash` or `sh` to the list for it.
+
 ## Doctor
 
 Something not rendering?
