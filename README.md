@@ -171,7 +171,9 @@ An adapter maps the agent's lifecycle events to those six words and calls the
 script. That is the whole contract; [adapters/README.md](adapters/README.md)
 lists every mapping. The Claude Code adapter is a Claude Code plugin
 (`.claude-plugin/`, `hooks/hooks.json`). It lives at the repo root because the
-plugin format requires that.
+plugin format requires that. Its hooks call `hooks/claude-agent-state.sh`,
+which hands the word to the script; for a session sent to the background, it
+first finds the pane (see [Limits](#limits)).
 
 If an adapter runs before the tmux plugin has (or you skipped step 1), the
 script performs setup itself on its first call. Nothing breaks; you just did
@@ -346,6 +348,16 @@ remove the `@plugin` line and the adapters you installed.
   another session still rings its bell, and `prefix` + `a` still goes to it,
   but no tab here turns red on its behalf.
 - `blocked` is only as precise as the agent's own permission event.
+- A Claude Code session sent to the background (for example with `←` on an
+  empty prompt) runs on in a process outside tmux, and its hooks run
+  without `TMUX_PANE`. The Claude Code adapter finds the pane the session
+  was sent from in Claude Code's own session files. Those are internals,
+  not an interface: if a release changes them, the tab keeps the state it
+  had when the session moved, `blocked` included, until you start a new
+  session in that pane or close it (a `done` clears when you visit the
+  window). The files remember only the session sent from the pane: open a
+  different one there from agent view, and the tab follows the first one
+  while the session on screen shows no state.
 - Denying a permission does not reliably fire an event, so a pane can stay
   `blocked` until the agent's next tool call or the end of its turn. Where the
   agent does fire one (Claude Code's and Qwen Code's `PermissionDenied`), the
