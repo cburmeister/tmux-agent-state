@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh idle"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh idle"
           }
         ],
         "matcher": "startup|resume|clear"
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh working"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh working"
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh blocked"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh blocked"
           }
         ],
         "matcher": "AskUserQuestion"
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh working"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh working"
           }
         ]
       }
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh working"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh working"
           }
         ]
       }
@@ -57,7 +57,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh blocked"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh blocked"
           }
         ]
       }
@@ -67,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh working"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh working"
           }
         ]
       }
@@ -77,7 +77,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh blocked"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh blocked"
           }
         ],
         "matcher": "permission_prompt|elicitation_dialog|agent_needs_input"
@@ -86,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh remind"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh remind"
           }
         ],
         "matcher": "idle_prompt"
@@ -97,7 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh working"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh working"
           }
         ]
       }
@@ -107,7 +107,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh done"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh done"
           }
         ]
       }
@@ -117,7 +117,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh blocked"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh blocked"
           }
         ]
       }
@@ -127,7 +127,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/agent-state.sh clear"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh clear"
           }
         ]
       }

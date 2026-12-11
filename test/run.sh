@@ -254,6 +254,38 @@ chk no-ps-leader-still-found "$(PATH="$PD:$PATH" TMUX_PANE="$A" "$H" _rows | gre
 chk no-ps-wrapper-not-found  "$(PATH="$PD:$PATH" TMUX_PANE="$A" "$H" _rows | grep -c "$W ")" "0"
 rm -rf "$PD"; T kill-window -t t:wrapped; T kill-window -t t:wrapped-tail; run clear
 
+# --- Claude Code adapter: a session sent to the background ------------------------------------
+# hooks/claude-agent-state.sh hands its word to the script. In a pane it does nothing else. With
+# no pane (a background job) it first finds the pane through the viewing process's session file:
+# "parkedJobId" starts the job's session id, "tmux" ends in the pane id.
+CC=$PWD/hooks/claude-agent-state.sh
+CD=$(mktemp -d); mkdir "$CD/sessions"
+sess() { printf '{"pid":%s,"sessionId":"viewer-1","kind":"interactive","tmux":"t:@1.%s","status":"idle","parkedJobId":"%s"}' "$1" "$2" "$3" > "$CD/sessions/$1.json"; }
+bgrun() {   # bgrun <word> <session id> [env...]: an event from the background job, hook JSON on stdin
+  local w=$1 sid=$2; shift 2
+  (unset TMUX_PANE; env CLAUDE_CONFIG_DIR="$CD" "$@" "$CC" "$w" <<< "{\"session_id\":\"$sid\",\"hook_event_name\":\"Stop\"}"; echo "rc=$?") 2>&1
+}
+sh -c 'exit 0' & DEAD=$!; wait "$DEAD"
+sess "$$" "$A" 5aa0f919; sess "$DEAD" "$D1" 7b3c0de1
+run idle; T set -pu -t "$D1" @agent_state
+chk cc-adapter-in-a-pane      "$( (TMUX_PANE="$A" "$CC" working < /dev/null; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/working"
+run idle
+chk bg-job-reaches-its-pane   "$(bgrun working 5aa0f919-3e20-49f7-965c-261c0e893142)/$(st "$A")/$(bd "$A")" "rc=0/working/$(b fg=yellow)"
+chk bg-job-done               "$(bgrun 'done' 5aa0f919-3e20-49f7-965c-261c0e893142)/$(st "$A")" "rc=0/done"
+chk bg-unknown-session-noop   "$(bgrun blocked 0000aaaa-1111-2222-3333-444455556666)/$(st "$A")" "rc=0/done"
+chk bg-gone-viewer-noop       "$(bgrun blocked 7b3c0de1-1111-2222-3333-444455556666)/$(st "$D1")" "rc=0/"
+chk bg-hostile-id-noop        "$(bgrun blocked '5aa0f919\"; rm -rf /tmp/x; \"')/$(st "$A")" "rc=0/done"
+chk bg-no-stdin-noop          "$( (unset TMUX_PANE; CLAUDE_CONFIG_DIR="$CD" "$CC" blocked < /dev/null; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/done"
+chk bg-no-sessions-dir-noop   "$(bgrun blocked 5aa0f919-3e20-49f7-965c-261c0e893142 CLAUDE_CONFIG_DIR=/nonexistent)/$(st "$A")" "rc=0/done"
+# the adapter adds no tmux call, in a pane or in a background job: both cost what the script does
+BSD=$(mktemp -d); printf '#!/usr/bin/env bash\necho x >> "%s/n"\nexec "%s" "$@"\n' "$BSD" "$(command -v tmux)" > "$BSD/tmux"; chmod +x "$BSD/tmux"
+bgrun working 5aa0f919-3e20-49f7-965c-261c0e893142 >/dev/null; : > "$BSD/n"
+bgrun working 5aa0f919-3e20-49f7-965c-261c0e893142 PATH="$BSD:$PATH" >/dev/null
+chk bg-steady-state-tmux-calls "$(wc -l < "$BSD/n" | tr -d ' ')" "4"
+TMUX_PANE="$A" "$CC" working < /dev/null; : > "$BSD/n"; PATH="$BSD:$PATH" TMUX_PANE="$A" "$CC" working < /dev/null   # settle, then count
+chk cc-adapter-steady-state-tmux-calls "$(wc -l < "$BSD/n" | tr -d ' ')" "4"
+rm -rf "$CD" "$BSD"; run clear
+
 # --- jump: blocked first, then done, else stay put --------------------------
 run clear; runp "$D1" clear; runp "$D2" clear
 runp "$D2" 'done'; run blocked; visit t:0; "$H" jump; chk jump-prefers-blocked "$(T display -p '#W')" agent
@@ -379,6 +411,8 @@ chk processes-default-in-docs "${DP:+set}/$(grep -cF "$DP" README.md)/$(grep -cF
 # PermissionRequest, so adding it would ring the bell twice for one prompt (see adapters/README.md)
 chk hooks-contract "$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | (.matcher // "*") as $m | .hooks[].command | sub(".*agent-state.sh ";"") | "\($e):\($m)=\(.)"' hooks/hooks.json | tr '\n' ' ')" \
   "SessionStart:startup|resume|clear=idle UserPromptSubmit:*=working PreToolUse:AskUserQuestion=blocked PostToolUse:*=working PostToolUseFailure:*=working PermissionRequest:*=blocked PermissionDenied:*=working Notification:permission_prompt|elicitation_dialog|agent_needs_input=blocked Notification:idle_prompt=remind ElicitationResult:*=working Stop:*=done StopFailure:*=blocked SessionEnd:*=clear "
+# every Claude Code hook goes through the adapter, so a background session's events find their pane
+chk hooks-use-the-adapter "$(jq -r '.hooks[][].hooks[].command | select(startswith("\"${CLAUDE_PLUGIN_ROOT}\"/hooks/claude-agent-state.sh ") | not)' hooks/hooks.json | wc -l | tr -d ' ')" "0"
 # --- adapters: the documented mappings are pinned, and the snippets really run ---------------
 # Codex: the exact notify array from adapters/codex/README.md, invoked the way codex invokes it
 # (argv array, JSON appended as one final argument).
