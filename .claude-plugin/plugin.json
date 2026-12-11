@@ -1,6 +1,6 @@
 {
   "name": "tmux-agent-state",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Agent state on your tmux window tabs. For people who already live in tmux and run coding agents in it.",
   "author": {
     "name": "Corey Burmeister"
