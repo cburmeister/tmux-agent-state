@@ -19,11 +19,14 @@
 # A turn can end while a background task it started still runs: a shell started with
 # run_in_background, a background subagent. Claude Code fires Stop then, as for any turn, and
 # starts the next turn by itself when the task finishes. Stop's JSON lists those tasks in
-# "background_tasks", so a Stop that lists a running one hands on `working`, not `done`: the agent
-# has not finished, and the tab must not go blank when you visit it. The next turn's Stop, with
-# no task left, is the real `done`. A task you stop by hand fires no event, and a task that never
-# finishes (a dev server) is always running: both leave the tab at `working` until a turn ends
-# with no task running (a README limit).
+# "background_tasks". A Stop that lists a running subagent hands on `working`, not `done`: a
+# subagent is the agent's own work and it ends, so the tab must not go blank when you visit it.
+# The next turn's Stop, with no subagent left, is the real `done`. A running shell does not
+# count. It can be a dev server that never ends, and then every turn ends at `working`: no ✓, no
+# bell, no jump, while the agent waits for you. Of the two errors, a `done` that goes blank while
+# a shell still works costs less: the turn that the shell's end starts rings again. A subagent you
+# stop by hand fires no event, so the tab stays at `working` until a turn ends with no subagent
+# running (a README limit).
 #
 # Like agent-state.sh: always exits 0 and prints nothing.
 case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -60,12 +63,15 @@ bg_pane() {   # print the pane that shows this background session, or nothing
   return 0
 }
 
-task_running() {   # does the hook's JSON list a background task that still runs?
+subagent_running() {   # does the hook's JSON list a background subagent that still runs?
   # One match on the JSON as it came: a substitution over it costs seconds in bash 3.2 when the
-  # reply is long. The pattern steps over whole JSON strings, escapes included, so a `]` or a
-  # "status" inside a command is not ours, and it stops at the array's own `]`.
-  local str='"([^"\\]|\\.)*"'
-  local re='"background_tasks"[[:space:]]*:[[:space:]]*\[([^]"]|'$str')*"status"[[:space:]]*:[[:space:]]*"running"'
+  # reply is long. The pattern steps over whole JSON strings, escapes included, so a `]`, a brace
+  # or a "type" inside a command is not ours, and it stops at the array's own `]`. It looks for
+  # one task object whose "type" is "subagent" and whose "status" is "running", in either order.
+  local str='"([^"\\]|\\.)*"' sp='[[:space:]]*'
+  local in='([^]{}"]|'$str')*'   # inside one task object, which holds no object of its own
+  local sub='"type"'$sp':'$sp'"subagent"' run='"status"'$sp':'$sp'"running"'
+  local re='"background_tasks"'$sp':'$sp'\[([^]"]|'$str')*\{'$in'('$sub$in$run'|'$run$in$sub')'
   [[ $input =~ $re ]]
 }
 
@@ -73,5 +79,5 @@ if [ -z "${TMUX_PANE:-}" ]; then
   pane=$(bg_pane)
   [ -n "$pane" ] && export TMUX_PANE="$pane"
 fi
-[ "${1:-}" = 'done' ] && task_running && set -- working
+[ "${1:-}" = 'done' ] && subagent_running && set -- working
 exec "$core" "$@"

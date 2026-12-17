@@ -37,7 +37,7 @@ fires no event for that word, so the tab simply skips that state.
 
 | Agent | idle | working | blocked | done | remind | clear |
 |---|---|---|---|---|---|---|
-| Claude Code ([hooks/](../hooks/hooks.json)) | `SessionStart` | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `ElicitationResult`, `Stop` while a background task runs | `PermissionRequest`, `PreToolUse: AskUserQuestion`, `Notification: permission_prompt, elicitation_dialog, agent_needs_input`, `StopFailure` | `Stop` with no background task running | `Notification: idle_prompt` | `SessionEnd` |
+| Claude Code ([hooks/](../hooks/hooks.json)) | `SessionStart` | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `ElicitationResult`, `Stop` while a background subagent runs | `PermissionRequest`, `PreToolUse: AskUserQuestion`, `Notification: permission_prompt, elicitation_dialog, agent_needs_input`, `StopFailure` | `Stop` with no background subagent running | `Notification: idle_prompt` | `SessionEnd` |
 | [Codex CLI](codex/) | none | none | none | `agent-turn-complete` | none | none |
 | [Gemini CLI](gemini/) | `SessionStart` | `BeforeAgent`, `AfterTool` | `Notification` | `AfterAgent` | none | `SessionEnd` |
 | [OpenCode](opencode/) | `session.created` | `message.updated` (user), `tool.execute.after`, `permission.replied` | `permission.asked`, `session.error` | `session.idle` | none | `session.deleted` |
@@ -63,9 +63,13 @@ next turn by itself when the task finishes: that turn opens with a
 `UserPromptSubmit` whose prompt is the task's notification (verified against
 2.1.351, hook log in hand). `Stop`'s JSON lists the tasks in
 `background_tasks`, so `hooks/claude-agent-state.sh` hands on `working` when
-one has `"status": "running"`, and `done` otherwise. The word still comes from
-the event alone: no state, no tmux call. A scheduled wakeup is listed in
-`session_crons`, not as a task, so its turn ends `done`. Stopping a task by
+one has `"type": "subagent"` and `"status": "running"`, and `done` otherwise.
+A running shell does not count. It can be a dev server that never finishes,
+and then every turn would end `working` while the agent waits for you: no bell,
+no notify, no jump. A `done` that goes blank while a shell still works costs
+less, because the turn the shell's end starts rings again. The word still comes
+from the event alone: no state, no tmux call. A scheduled wakeup is listed in
+`session_crons`, not as a task, so its turn ends `done`. Stopping a subagent by
 hand fires no event at all, so that case cannot be mapped (a limit in the main
 README).
 

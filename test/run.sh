@@ -287,51 +287,69 @@ chk cc-adapter-steady-state-tmux-calls "$(wc -l < "$BSD/n" | tr -d ' ')" "4"
 
 # --- Claude Code adapter: a turn that ends while a background task still runs ------------------
 # Stop's JSON lists the session's background tasks (the shell and subagent entries are copied from
-# a 2.1.351 hook log). One that still runs means Claude Code starts the next turn by itself when
-# it finishes, so the adapter hands on `working`: no ✓, no bell, and a visit does not blank the
-# tab. The Stop that leaves none running is the `done`.
-task() {   # task <status> [command, JSON-escaped]: one entry of background_tasks
+# a 2.1.351 hook log). A subagent that still runs means Claude Code starts the next turn by itself
+# when it ends, so the adapter hands on `working`: no ✓, no bell, and a visit does not blank the
+# tab. A shell that still runs does not count: it can be a dev server that never ends, and the
+# agent then waits for you.
+task() {   # task <status> [command, JSON-escaped]: a shell entry of background_tasks
   printf '{"id":"b1","type":"shell","status":"%s","description":"d","command":"%s"}' "$1" "${2:-sleep 30}"
+}
+agent() {   # agent <status>: a subagent entry of background_tasks
+  printf '{"id":"a1","type":"subagent","status":"%s","description":"d","agent_type":"general-purpose"}' "$1"
 }
 stopev() {   # stopev <background_tasks> [reply, JSON-escaped] [session_crons]: a Stop event's JSON
   printf '{"session_id":"5aa0f919-3e20-49f7-965c-261c0e893142","hook_event_name":"Stop","last_assistant_message":"%s","background_tasks":%s,"session_crons":%s}' "${2:-ok}" "$1" "${3:-[]}"
 }
 stop() { (TMUX_PANE="$A" "$CC" 'done' <<< "$(stopev "$@")"; echo "rc=$?") 2>&1; }
 run working; unflag
-chk stop-task-running-is-working   "$(stop "[$(task running)]")/$(st "$A")/$(flag)" "rc=0/working/0"
+chk stop-subagent-running-is-working   "$(stop "[$(agent running)]")/$(st "$A")/$(flag)" "rc=0/working/0"
 visit t:agent; visit t:0
-chk stop-task-running-survives-ack "$(st "$A")" "working"
-chk stop-no-task-left-is-done      "$(stop '[]')/$(st "$A")/$(waitfor 1 flag; flag)" "rc=0/done/1"
+chk stop-subagent-running-survives-ack "$(st "$A")" "working"
+chk stop-no-task-left-is-done          "$(stop '[]')/$(st "$A")/$(waitfor 1 flag; flag)" "rc=0/done/1"
+# a shell that still runs (a dev server) ends the turn: ✓, the bell, and a visit blanks the tab
+run working; unflag
+chk stop-shell-running-is-done         "$(stop "[$(task running 'npm run dev')]")/$(st "$A")/$(waitfor 1 flag; flag)" "rc=0/done/1"
+visit t:agent; visit t:0
+chk stop-shell-running-acks-to-idle    "$(waitfor idle st "$A"; st "$A")" "idle"
 run working
-chk stop-subagent-running          "$(stop '[{"id":"a1","type":"subagent","status":"running","description":"d","agent_type":"general-purpose"}]')/$(st "$A")" "rc=0/working"
+chk stop-subagent-status-first         "$(stop '[{"id":"a1","status":"running","type":"subagent"}]')/$(st "$A")" "rc=0/working"
 # 2.1.351 drops a finished task from the list. Should a release keep one, only `running` counts.
 run working
-chk stop-finished-task-is-done     "$(stop "[$(task completed)]")/$(st "$A")" "rc=0/done"
+chk stop-finished-subagent-is-done     "$(stop "[$(agent completed)]")/$(st "$A")" "rc=0/done"
 run working
-chk stop-running-after-finished    "$(stop "[$(task completed 'echo \\ \"a]b\"'),$(task running)]")/$(st "$A")" "rc=0/working"
-# a command or a reply that only quotes the words is not a running task
+chk stop-subagent-after-shells         "$(stop "[$(task completed 'echo \\ \"a]b{\"'),$(task running),$(agent running)]")/$(st "$A")" "rc=0/working"
+# the type and the status must belong to one task
 run working
-chk stop-command-quoting-status    "$(stop "[$(task completed 'echo \"status\":\"running\"')]")/$(st "$A")" "rc=0/done"
+chk stop-running-shell-done-subagent   "$(stop "[$(task running),$(agent completed)]")/$(st "$A")" "rc=0/done"
 run working
-chk stop-reply-quoting-the-key     "$(stop '[]' 'see \"background_tasks\":[{\"status\":\"running\"}]')/$(st "$A")" "rc=0/done"
+chk stop-done-subagent-running-shell   "$(stop "[$(agent completed),$(task running)]")/$(st "$A")" "rc=0/done"
+# a command or a reply that only quotes the words is not a running subagent
+run working
+chk stop-command-quoting-subagent      "$(stop "[$(task running 'echo {\"type\":\"subagent\",\"status\":\"running\"}')]")/$(st "$A")" "rc=0/done"
+run working
+chk stop-reply-quoting-the-key         "$(stop '[]' 'see \"background_tasks\":[{\"type\":\"subagent\",\"status\":\"running\"}]')/$(st "$A")" "rc=0/done"
 # a scheduled wakeup is listed in session_crons, not as a task, and its turn is `done`. A cron has
-# no status in 2.1.351: one is added here so a pattern that reads past the tasks array is caught.
+# no type or status in 2.1.351: both are added here so a pattern that reads past the tasks array
+# is caught.
 run working
-chk stop-cron-is-not-a-task        "$(stop '[]' ok '[{"id":"c1","schedule":"39 10 17 12 *","recurring":false,"prompt":"say hi","status":"running"}]')/$(st "$A")" "rc=0/done"
+chk stop-cron-is-not-a-task            "$(stop '[]' ok '[{"id":"c1","type":"subagent","schedule":"39 10 17 12 *","recurring":false,"prompt":"say hi","status":"running"}]')/$(st "$A")" "rc=0/done"
 # no JSON (run by hand, an older Claude Code without the field): `done`, as before
 run working
-chk stop-without-json-is-done      "$( (TMUX_PANE="$A" "$CC" 'done' < /dev/null; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/done"
+chk stop-without-json-is-done          "$( (TMUX_PANE="$A" "$CC" 'done' < /dev/null; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/done"
 # only the end of a turn asks: another word with the same JSON goes through untouched
 run idle
-chk stop-only-done-is-rewritten    "$( (TMUX_PANE="$A" "$CC" blocked <<< "$(stopev "[$(task running)]")"; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/blocked"
+chk stop-only-done-is-rewritten        "$( (TMUX_PANE="$A" "$CC" blocked <<< "$(stopev "[$(agent running)]")"; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/blocked"
 # a session sent to the background: the same rule, after its pane is found
 run idle
-chk bg-job-task-running-is-working "$( (unset TMUX_PANE; CLAUDE_CONFIG_DIR="$CD" "$CC" 'done' <<< "$(stopev "[$(task running)]")"; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/working"
-# a long reply must not slow the end of a turn: bash 3.2 takes seconds to substitute over one
-BIG=$(printf 'x \\"q\\" [y] %.0s' $(seq 1 20000))
+chk bg-job-subagent-running-is-working "$( (unset TMUX_PANE; CLAUDE_CONFIG_DIR="$CD" "$CC" 'done' <<< "$(stopev "[$(agent running)]")"; echo "rc=$?") 2>&1)/$(st "$A")" "rc=0/working"
+# a long reply must not slow the end of a turn: bash 3.2 takes seconds to substitute over one. A
+# search that finds nothing tries the most.
+BIG=$(printf 'x \\"q\\" [y] {z} %.0s' $(seq 1 20000))
 s0=$SECONDS; run working
-chk stop-long-reply-task-running   "$(stop "[$(task running)]" "$BIG")/$(st "$A")" "rc=0/working"
-chk stop-long-reply-is-fast        "$([ $((SECONDS - s0)) -le 5 ] && echo ok || echo "took $((SECONDS - s0))s")" "ok"
+chk stop-long-reply-subagent-running   "$(stop "[$(task running),$(agent running)]" "$BIG")/$(st "$A")" "rc=0/working"
+run working
+chk stop-long-reply-shell-running      "$(stop "[$(task running),$(agent completed)]" "$BIG")/$(st "$A")" "rc=0/done"
+chk stop-long-reply-is-fast            "$([ $((SECONDS - s0)) -le 5 ] && echo ok || echo "took $((SECONDS - s0))s")" "ok"
 rm -rf "$CD" "$BSD"; run clear
 
 # --- jump: blocked first, then done, else stay put --------------------------
