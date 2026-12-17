@@ -46,6 +46,11 @@ The agents in it are real Claude Code sessions, so a run costs three short
 turns of API usage. Re-record it when the tab rendering or the triage flow
 changes.
 
+The demo video is recorded by `demo/capture.mjs` and cut by
+`demo/video.mjs`, also against an isolated tmux server with real Claude
+Code sessions. [demo/README.md](demo/README.md) says what they need and
+what in the video is real. Re-record it when the gif changes.
+
 For a bug report, include your tmux version and the output of:
 
 ```bash
