@@ -37,7 +37,7 @@ fires no event for that word, so the tab simply skips that state.
 
 | Agent | idle | working | blocked | done | remind | clear |
 |---|---|---|---|---|---|---|
-| Claude Code ([hooks/](../hooks/hooks.json)) | `SessionStart` | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `ElicitationResult` | `PermissionRequest`, `PreToolUse: AskUserQuestion`, `Notification: permission_prompt, elicitation_dialog, agent_needs_input`, `StopFailure` | `Stop` | `Notification: idle_prompt` | `SessionEnd` |
+| Claude Code ([hooks/](../hooks/hooks.json)) | `SessionStart` | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`, `ElicitationResult`, `Stop` while a background task runs | `PermissionRequest`, `PreToolUse: AskUserQuestion`, `Notification: permission_prompt, elicitation_dialog, agent_needs_input`, `StopFailure` | `Stop` with no background task running | `Notification: idle_prompt` | `SessionEnd` |
 | [Codex CLI](codex/) | none | none | none | `agent-turn-complete` | none | none |
 | [Gemini CLI](gemini/) | `SessionStart` | `BeforeAgent`, `AfterTool` | `Notification` | `AfterAgent` | none | `SessionEnd` |
 | [OpenCode](opencode/) | `session.created` | `message.updated` (user), `tool.execute.after`, `permission.replied` | `permission.asked`, `session.error` | `session.idle` | none | `session.deleted` |
@@ -56,6 +56,18 @@ like any other permission prompt (verified against 2.1.258, hook log in hand),
 so the `PreToolUse: ExitPlanMode` hook other tools add would be a second
 `blocked` for the same prompt here — and a second bell, because the bell
 deliberately rings on every `blocked` event.
+
+The end of a turn is not always the end of the work. Claude Code fires `Stop`
+when a turn ends while a background task it started still runs, and starts the
+next turn by itself when the task finishes: that turn opens with a
+`UserPromptSubmit` whose prompt is the task's notification (verified against
+2.1.351, hook log in hand). `Stop`'s JSON lists the tasks in
+`background_tasks`, so `hooks/claude-agent-state.sh` hands on `working` when
+one has `"status": "running"`, and `done` otherwise. The word still comes from
+the event alone: no state, no tmux call. A scheduled wakeup is listed in
+`session_crons`, not as a task, so its turn ends `done`. Stopping a task by
+hand fires no event at all, so that case cannot be mapped (a limit in the main
+README).
 
 `test/run.sh` pins every mapping above (`hooks-contract`, and the
 `*-adapter-*` checks, which really execute the Codex and Gemini snippets and
