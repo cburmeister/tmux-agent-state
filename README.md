@@ -173,8 +173,8 @@ lists every mapping. The Claude Code adapter is a Claude Code plugin
 (`.claude-plugin/`, `hooks/hooks.json`). It lives at the repo root because the
 plugin format requires that. Its hooks call `hooks/claude-agent-state.sh`,
 which hands the word to the script; for a session sent to the background, it
-first finds the pane, and a turn that ends while a background task still runs
-stays `working` (see [Limits](#limits) for both).
+first finds the pane, and a turn that ends while a background subagent still
+runs stays `working` (see [Limits](#limits) for both).
 
 If an adapter runs before the tmux plugin has (or you skipped step 1), the
 script performs setup itself on its first call. Nothing breaks; you just did
@@ -361,12 +361,13 @@ remove the `@plugin` line and the adapters you installed.
   while the session on screen shows no state.
 - A Claude Code turn can end while a background task it started still runs: a
   shell started in the background, a background subagent. Claude Code starts
-  the next turn by itself when the task finishes, so the tab stays `working`
-  and the plugin rings no bell; the turn that leaves no task running is the
-  `done`. Two cases leave the tab at `working` while the agent in fact waits
-  for you. A task you stop by hand fires no event. A task that never finishes
-  (a dev server) makes every turn end at `working`. In both, the tab recovers
-  at the end of the next turn that leaves no task running.
+  the next turn by itself when the task finishes. For a subagent the tab stays
+  `working` and the plugin rings no bell; the turn that leaves no subagent
+  running is the `done`. A shell does not count, because it can be a dev server
+  that never finishes: the turn ends `done` and rings, a visit blanks the tab
+  while the shell still works, and the turn its end starts rings again. A
+  subagent you stop by hand fires no event, so the tab stays `working` until
+  the end of the next turn that leaves no subagent running.
 - Denying a permission does not reliably fire an event, so a pane can stay
   `blocked` until the agent's next tool call or the end of its turn. Where the
   agent does fire one (Claude Code's and Qwen Code's `PermissionDenied`), the
