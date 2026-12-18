@@ -65,9 +65,12 @@ events can say:
 #### Claude Code
 
 ```bash
-claude plugin marketplace add cburmeister/tmux-agent-state
+claude plugin marketplace add cburmeister/claude-plugins
 claude plugin install tmux-agent-state@cburmeister
 ```
+
+Added the marketplace from `cburmeister/tmux-agent-state` before? It no
+longer updates: run `claude plugin marketplace remove cburmeister` first.
 
 New sessions pick it up immediately; running sessions need
 `/reload-plugins`; `claude --bare` skips plugins, so bare sessions do not
